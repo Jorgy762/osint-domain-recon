@@ -16,6 +16,7 @@ from osint_recon.reporting import (
     _write_ip_section,
     _write_registration_section,
     _write_service_tokens_section,
+    _write_subdomains_section,
 )
 
 # ============================================================================
@@ -221,3 +222,73 @@ def test_http_section_skipped_when_empty():
     buf = io.StringIO()
     _write_http_section(buf, {})
     assert "skipped" in buf.getvalue().lower() or "no results" in buf.getvalue().lower()
+
+
+# ============================================================================
+# SUBDOMAINS SECTION
+# ============================================================================
+
+def _sub_data(**overrides):
+    """Minimal subdomain stage result, with any field overridable."""
+    data = {
+        "ct_status": "ok",
+        "ct_name_count": 2,
+        "wildcard_certs": [],
+        "wildcard_dns_ips": [],
+        "findings": [],
+        "skipped_over_cap": 0,
+    }
+    data.update(overrides)
+    return data
+
+
+def test_subdomains_section_skipped_message():
+    """Empty sub_data should produce the skipped message"""
+    buf = io.StringIO()
+    _write_subdomains_section(buf, {})
+    assert "skipped" in buf.getvalue().lower()
+
+
+def test_subdomains_section_renders_each_finding_state():
+    """Resolved, dead, over-cap and wildcard-match lines all render"""
+    findings = [
+        {"name": "app.example.com", "sources": ["ct"], "cert_status": "current",
+         "ips": ["10.0.0.1"], "wildcard_match": False},
+        {"name": "old.example.com", "sources": ["ct"], "cert_status": "historical",
+         "ips": [], "wildcard_match": False},
+        {"name": "far.example.com", "sources": ["ct"], "cert_status": "historical",
+         "ips": None, "wildcard_match": False},
+        {"name": "wc.example.com", "sources": ["ct"], "cert_status": "historical",
+         "ips": ["5.5.5.5"], "wildcard_match": True},
+    ]
+    buf = io.StringIO()
+    _write_subdomains_section(buf, _sub_data(findings=findings))
+    output = buf.getvalue()
+    assert "app.example.com: 10.0.0.1 (ct, current)" in output
+    assert "old.example.com: no A record (ct, historical)" in output
+    assert "far.example.com: not resolved (over cap)" in output
+    assert "matches wildcard DNS" in output
+
+
+def test_subdomains_section_reports_ct_failure():
+    """A failed crt.sh lookup must be stated, not hidden"""
+    buf = io.StringIO()
+    _write_subdomains_section(buf, _sub_data(ct_status="failed"))
+    assert "lookup failed" in buf.getvalue()
+
+
+def test_subdomains_section_warns_on_wildcard_dns_and_cap():
+    buf = io.StringIO()
+    _write_subdomains_section(buf, _sub_data(wildcard_dns_ips=["5.5.5.5"], skipped_over_cap=40))
+    output = buf.getvalue()
+    assert "Wildcard DNS detected: 5.5.5.5" in output
+    assert "40 names over the resolution cap" in output
+
+
+def test_subdomains_section_singular_counts():
+    """A count of one reads as singular in the report"""
+    buf = io.StringIO()
+    _write_subdomains_section(buf, _sub_data(ct_name_count=1, skipped_over_cap=1))
+    output = buf.getvalue()
+    assert "1 unique name\n" in output
+    assert "1 name over the resolution cap" in output

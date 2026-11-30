@@ -9,9 +9,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Planned
 
-- Subdomain enumeration (wordlist plus certificate transparency log lookups)
 - SSL/TLS certificate inspection (expiry, issuer, SANs, cipher info)
 - JSON report export option
+
+## [0.4.0] - 2026-11-29
+
+### Added
+
+- Subdomain enumeration stage (`subdomains.py`), running after the email security audit and before HTTP probing.
+- Passive discovery from Certificate Transparency logs via crt.sh. Names are split from each certificate's `name_value` and `common_name`, normalized, deduplicated, and filtered to the target domain (lookalikes such as `notexample.com` and `example.com.evil.net`, email addresses, and invalid hostnames are rejected).
+- Current versus historical labelling: a name is current if at least one unexpired certificate covers it, historical if it only appears on expired certificates.
+- Wildcard certificates (e.g. `*.example.com`) reported separately from named hosts.
+- Check of ten predictable hostnames (`www`, `mail`, `autodiscover`, `vpn`, `remote`, `webmail`, `portal`, `api`, `dev`, `staging`). Guessed names are only reported when they resolve.
+- Wildcard DNS detection: a random hostname is resolved first. If it answers, names resolving only to the wildcard addresses are flagged, and guessed names are suppressed, preventing false positives.
+- Parallel IPv4 resolution of discovered names (10 workers), capped at 100 names per scan. Names past the cap are still listed, marked as not resolved.
+- crt.sh failures (timeouts, HTTP 429/502/503, non-JSON error pages) are reported explicitly and the stage continues with the common-name checks, so an outage never reads as "no subdomains".
+- One automatic crt.sh retry after a 5-second pause for temporary failures (timeouts, dropped connections, HTTP 429/500/502/503/504). Permanent failures such as a 404 or a malformed response are not retried.
+- `_plural` helper in `utils.py` so counts read correctly in the terminal and the report ("1 unique name", not "1 unique names").
+- `--no-subdomains` CLI flag to skip the stage.
+- SUBDOMAINS section in the plaintext report.
+- 65 new tests (132 total), including fakes for crt.sh and DNS so the suite still needs no network access, and a patched-out retry pause so it still runs in well under a second.
+
+### Changed
+
+- `save_report` takes a `sub_data` argument for the new report section.
+- `requests` is now also used for crt.sh queries; no new dependencies.
+
+### Notes
+
+- No wordlist brute forcing. Discovery is passive except for ordinary DNS lookups of names already found and the ten common names.
 
 ## [0.3.1] - 2026-06-12
 
@@ -116,7 +142,8 @@ Initial public release.
 - Optional plaintext report export with `-o` flag.
 - `--no-http` flag to skip HTTP/HTTPS probing.
 
-[Unreleased]: https://github.com/Jorgy762/osint-domain-recon/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Jorgy762/osint-domain-recon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Jorgy762/osint-domain-recon/releases/tag/v0.4.0
 [0.3.1]: https://github.com/Jorgy762/osint-domain-recon/releases/tag/v0.3.1
 [0.3.0]: https://github.com/Jorgy762/osint-domain-recon/releases/tag/v0.3.0
 [0.2.1]: https://github.com/Jorgy762/osint-domain-recon/releases/tag/v0.2.1

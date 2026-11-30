@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Any
 
 from .constants import SPF_MAX_DNS_LOOKUPS, SPF_MAX_VOID_LOOKUPS
-from .utils import _format_value
+from .utils import _describe_subdomain, _format_value, _plural
 
 
 def _write_header(f: Any, domain: str, timestamp: str) -> None:
@@ -143,6 +143,40 @@ def _write_email_security_section(f: Any, email_data: dict[str, Any]) -> None:
     f.write(f"  BIMI: {email_data.get('BIMI') or 'not found'}\n\n")
 
 
+def _write_subdomains_section(f: Any, sub_data: dict[str, Any]) -> None:
+    """
+    Write the subdomain enumeration section: CT lookup status, wildcard
+    certificates and DNS, then one line per discovered subdomain.
+    """
+    f.write("SUBDOMAINS\n")
+    f.write("-" * 30 + "\n")
+    if not sub_data:
+        f.write("  Subdomain enumeration was skipped.\n\n")
+        return
+
+    # Context lines first, so a reader knows how far to trust the list.
+    if sub_data["ct_status"] == "failed":
+        f.write("  CT logs (crt.sh): lookup failed, results are common-name checks only\n")
+    else:
+        f.write(f"  CT logs (crt.sh): {_plural(sub_data['ct_name_count'], 'unique name')}\n")
+    if sub_data["wildcard_certs"]:
+        f.write(f"  Wildcard certificates: {', '.join(sub_data['wildcard_certs'])}\n")
+    if sub_data["wildcard_dns_ips"]:
+        f.write(f"  [!] Wildcard DNS detected: {', '.join(sub_data['wildcard_dns_ips'])}\n")
+    if sub_data["skipped_over_cap"]:
+        f.write(f"  [!] {_plural(sub_data['skipped_over_cap'], 'name')} over the resolution cap "
+                "were not resolved\n")
+
+    # One line per subdomain: name, addresses, then source tags.
+    for finding in sub_data["findings"]:
+        _, address = _describe_subdomain(finding)
+        tags = finding["sources"] + ([finding["cert_status"]] if finding["cert_status"] else [])
+        f.write(f"  - {finding['name']}: {address} ({', '.join(tags)})\n")
+    if not sub_data["findings"]:
+        f.write("  No subdomains found.\n")
+    f.write("\n")
+
+
 def _write_http_section(f: Any, http_data: dict[str, Any]) -> None:
     """Write the HTTP/HTTPS probe section."""
     f.write("HTTP/HTTPS STATUS\n")
@@ -162,6 +196,7 @@ def save_report(
     reg_data: dict[str, Any],
     dns_data: dict[str, Any],
     email_data: dict[str, Any],
+    sub_data: dict[str, Any],
     http_data: dict[str, Any],
     output_file: str,
 ) -> None:
@@ -177,5 +212,6 @@ def save_report(
         _write_dns_section(f, dns_data)
         _write_service_tokens_section(f, dns_data)
         _write_email_security_section(f, email_data)
+        _write_subdomains_section(f, sub_data)
         _write_http_section(f, http_data)
     print(f"\n[+] Report saved to: {output_file}")

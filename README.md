@@ -2,7 +2,7 @@
 
 [![Tests](https://github.com/Jorgy762/osint-domain-recon/actions/workflows/test.yml/badge.svg)](https://github.com/Jorgy762/osint-domain-recon/actions/workflows/test.yml)
 
-A Python-based command-line tool for automated domain reconnaissance. Given a target domain, it pulls registration data via RDAP, enumerates DNS records, classifies SaaS service-verification tokens, audits email authentication (SPF, DMARC, DKIM, BIMI), and probes HTTP/HTTPS availability. All in one run, with an optional plaintext report export.
+A Python-based command-line tool for automated domain reconnaissance. Given a target domain, it pulls registration data via RDAP, enumerates DNS records, classifies SaaS service-verification tokens, audits email authentication (SPF, DMARC, DKIM, BIMI), discovers subdomains from certificate transparency logs, and probes HTTP/HTTPS availability. All in one run, with an optional plaintext report export.
 
 Built as a learning project to bridge IT/sysadmin knowledge with practical cybersecurity tooling.
 
@@ -20,6 +20,13 @@ Built as a learning project to bridge IT/sysadmin knowledge with practical cyber
   - DMARC tag parsing with policy enforcement flagging
   - DKIM probing at 29 common selectors with explicit limitations disclosure
   - BIMI lookup
+- Subdomain enumeration:
+  - Passive discovery from certificate transparency logs via crt.sh (the query goes to crt.sh, never to the target), with one automatic retry when crt.sh is temporarily overloaded
+  - Each name labelled current or historical, based on whether any unexpired certificate covers it
+  - Wildcard certificates reported separately
+  - Short check of ten predictable names (www, mail, vpn, and similar), with wildcard DNS detection so guessed names can't produce false positives
+  - Parallel resolution to IPv4, capped at 100 names per scan
+  - No wordlist brute forcing
 - HTTP/HTTPS status probing (status code, server header, redirect tracking)
 - Domain input validation (rejects malformed input cleanly)
 - RDAP bootstrap data cached on disk for 7 days to avoid repeated IANA round-trips
@@ -34,7 +41,7 @@ Built as a learning project to bridge IT/sysadmin knowledge with practical cyber
   - `whoisit` (RDAP)
   - `python-whois` (legacy WHOIS fallback)
   - `dnspython` (DNS resolution)
-  - `requests` (HTTP probing)
+  - `requests` (HTTP probing and crt.sh queries)
 
 ---
 
@@ -62,7 +69,7 @@ pip install -e .[dev]
 
 ## Testing
 
-The test suite covers the pure-logic helpers: domain validation, SPF parsing, DMARC parsing, service-token classification, datetime formatting, and report section writing. Tests do not require network access and complete in under a second.
+The test suite covers domain validation, SPF and DMARC parsing, service-token classification, certificate transparency parsing, subdomain scope and wildcard filtering, datetime formatting, and report section writing. Network-dependent code is tested against fakes (canned crt.sh responses and simulated DNS answers), so the suite needs no network access and finishes in under a second.
 
 To run the tests, install development dependencies and invoke pytest:
 
@@ -74,7 +81,7 @@ pytest
 Expected output (timing varies by machine, typically well under one second):
 
 ```
-============================== 67 passed ==============================
+============================== 132 passed ==============================
 ```
 
 ---
@@ -110,6 +117,7 @@ osint-recon example.com
 osint-recon example.com -o report.txt
 osint-recon example.com --no-http
 osint-recon example.com --no-email-security
+osint-recon example.com --no-subdomains
 ```
 
 ### As a Python module
@@ -126,6 +134,7 @@ python -m osint_recon example.com -o report.txt
 | `-o FILE`, `--output FILE` | Save report to a plaintext file |
 | `--no-http` | Skip HTTP/HTTPS probing |
 | `--no-email-security` | Skip email-authentication audit (SPF/DMARC/DKIM/BIMI) |
+| `--no-subdomains` | Skip subdomain enumeration (crt.sh CT logs and common names) |
 
 ---
 
@@ -177,6 +186,18 @@ python -m osint_recon example.com -o report.txt
     [+] DKIM selector 'selector1' found: v=DKIM1; k=rsa; p=MIIBIjANBgkqhkiG9w0...
     [-] No BIMI record at default._bimi.example.com
 
+[*] Enumerating Subdomains...
+    [*] Querying certificate transparency logs (crt.sh)...
+    [+] 4 unique names in CT logs (3 current, 1 historical)
+    [+] Wildcard certificates: *.example.com
+    [+] No wildcard DNS detected
+    [*] Resolving 13 names (10 common, 3 additional from CT)...
+    [+] app.example.com         192.0.2.10  (ct, current)
+    [-] legacy-vpn.example.com  no A record  (ct, historical)
+    [+] mail.example.com        192.0.2.25  (ct, common, current)
+    [+] shop.example.com        192.0.2.30  (ct, current)
+    [+] www.example.com         192.0.2.80  (common)
+
 [*] Checking HTTP/HTTPS Status...
     [+] HTTP   Status: 200 | Server: ECS | Final URL: https://www.example.com/
 
@@ -204,9 +225,10 @@ osint-domain-recon/
 │       ├── registration.py       # RDAP lookup with WHOIS fallback
 │       ├── dns_enum.py           # IP resolution, DNS records, service token classifier
 │       ├── email_security.py     # SPF, DMARC, DKIM, BIMI auditors
+│       ├── subdomains.py         # crt.sh CT lookup, wildcard DNS check, resolution
 │       ├── http_probe.py         # HTTP/HTTPS availability checks
 │       └── reporting.py          # Plaintext report writer
-├── tests/                        # Pytest test suite (67 tests, no network required)
+├── tests/                        # Pytest test suite (132 tests, no network required)
 ├── pyproject.toml                # Package definition (PEP 621) + ruff config
 ├── CHANGELOG.md                  # Version history (Keep a Changelog format)
 ├── README.md                     # This file
@@ -233,7 +255,6 @@ See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
 Potential future additions:
 
-- [ ] Subdomain enumeration (wordlist plus certificate transparency log lookups)
 - [ ] SSL/TLS certificate inspection (expiry, issuer, SANs, cipher info)
 - [ ] Shodan API integration for open port data
 - [ ] JSON report export option

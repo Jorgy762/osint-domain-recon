@@ -46,3 +46,32 @@ def _print_fields(fields: dict[str, Any]) -> None:
             value = _format_value(value)
 
         print(f"    [+] {key}: {value}")
+
+
+def _describe_subdomain(finding: dict[str, Any]) -> tuple[str, str]:
+    """
+    Return (status marker, address text) for one subdomain finding.
+
+    Shared by the terminal output and the report writer so both always
+    describe a finding the same way:
+      "+"  resolved to a distinct address (live host)
+      "-"  no A record, or not resolved because it was over the cap
+      "!"  resolved only to the wildcard DNS address (unreliable)
+    """
+    ips = finding["ips"]
+    if ips is None:
+        return "-", "not resolved (over cap)"
+    if not ips:
+        return "-", "no A record"
+    if finding["wildcard_match"]:
+        return "!", f"{', '.join(ips)} (matches wildcard DNS)"
+    return "+", ", ".join(ips)
+
+
+def _plural(count: int, noun: str) -> str:
+    """
+    Return "<count> <noun>" with the noun pluralized when needed:
+    _plural(1, "name") -> "1 name", _plural(3, "name") -> "3 names".
+    Only handles nouns that pluralize with a plain "s".
+    """
+    return f"{count} {noun}{'' if count == 1 else 's'}"

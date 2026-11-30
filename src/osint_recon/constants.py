@@ -150,3 +150,45 @@ SERVICE_TOKEN_MAP: dict[str, str] = {
     "onetrust-domain-verification=":    "OneTrust",
     "logmein-verification-code=":       "LogMeIn / GoTo",
 }
+
+# ----------------------------------------------------------------------------
+# SUBDOMAIN ENUMERATION
+# ----------------------------------------------------------------------------
+
+# crt.sh is a public search front end for Certificate Transparency (CT) logs.
+# Every publicly trusted TLS certificate is logged in CT, so querying crt.sh
+# for "%.example.com" lists every hostname that has ever appeared on a
+# certificate for that domain. This is passive: the query goes to crt.sh,
+# never to the target.
+CRTSH_URL: str = "https://crt.sh/"
+
+# crt.sh is slow under load and large domains take time to return, so it
+# gets a much longer timeout than the DNS and HTTP probes.
+CRTSH_TIMEOUT_SECONDS: int = 30
+
+# crt.sh frequently returns 502/503 when overloaded, and those failures
+# usually clear within seconds. A failed lookup gets one retry after a
+# short pause before the tool falls back to common-name checks only.
+CRTSH_MAX_ATTEMPTS: int = 2
+CRTSH_RETRY_DELAY_SECONDS: int = 5
+
+# HTTP statuses that mean "busy, try again", as opposed to a real error.
+# 429 is rate limiting; the 5xx codes are server-side overload or outage.
+CRTSH_RETRYABLE_STATUSES: frozenset[int] = frozenset({429, 500, 502, 503, 504})
+
+# A short list of hostnames that most organizations use. These are checked
+# with ordinary DNS lookups in addition to the CT log results. Deliberately
+# small: this is a handful of lookups, not a wordlist brute force.
+COMMON_SUBDOMAINS: tuple[str, ...] = (
+    "www", "mail", "autodiscover", "vpn", "remote",
+    "webmail", "portal", "api", "dev", "staging",
+)
+
+# Maximum number of discovered names resolved to IP addresses per scan.
+# Large organizations can have thousands of names in CT logs. The cap keeps
+# scan time predictable; names past the cap are still listed, just not
+# resolved.
+SUBDOMAIN_RESOLVE_CAP: int = 100
+
+# Number of DNS lookups run in parallel during resolution.
+SUBDOMAIN_RESOLVE_WORKERS: int = 10

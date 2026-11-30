@@ -7,7 +7,7 @@ for all non-datetime values.
 
 from datetime import datetime
 
-from osint_recon.utils import _format_value
+from osint_recon.utils import _format_value, _plural
 
 
 def test_strips_datetime_microseconds():
@@ -47,3 +47,19 @@ def test_list_passthrough():
 def test_empty_string_passthrough():
     """Empty strings should pass through unchanged"""
     assert _format_value("") == ""
+
+
+# ============================================================================
+# _plural
+# ============================================================================
+
+
+def test_plural_singular_for_one():
+    """Exactly one takes the singular form"""
+    assert _plural(1, "name") == "1 name"
+
+
+def test_plural_for_zero_and_many():
+    """Zero and counts above one take the plural form"""
+    assert _plural(0, "name") == "0 names"
+    assert _plural(4, "unique name") == "4 unique names"

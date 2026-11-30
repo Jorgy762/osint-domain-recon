@@ -68,6 +68,7 @@ from .email_security import get_email_security
 from .http_probe import check_http_status
 from .registration import get_registration
 from .reporting import save_report
+from .subdomains import get_subdomains
 from .validation import print_banner, validate_domain
 
 # ----------------------------------------------------------------------------
@@ -82,7 +83,7 @@ def main() -> None:
         prog="osint-recon",
         description=(
             "OSINT Domain Recon Tool. Automated domain reconnaissance via "
-            "RDAP, DNS, email-auth, and HTTP probing."
+            "RDAP, DNS, email-auth, subdomain enumeration, and HTTP probing."
         ),
     )
     parser.add_argument("domain", help="Target domain to scan (e.g., example.com)")
@@ -90,6 +91,8 @@ def main() -> None:
     parser.add_argument("--no-http", action="store_true", help="Skip HTTP/HTTPS probing")
     parser.add_argument("--no-email-security", action="store_true",
                         help="Skip email-authentication audit (SPF/DMARC/DKIM/BIMI)")
+    parser.add_argument("--no-subdomains", action="store_true",
+                        help="Skip subdomain enumeration (crt.sh CT logs and common names)")
     args = parser.parse_args()
 
     # Normalize and validate the target. Exits on malformed input.
@@ -108,13 +111,17 @@ def main() -> None:
     if not args.no_email_security:
         email_data = get_email_security(domain)
 
+    sub_data: dict[str, Any] = {}
+    if not args.no_subdomains:
+        sub_data = get_subdomains(domain)
+
     http_data: dict[str, Any] = {}
     if not args.no_http:
         http_data = check_http_status(domain)
 
     # Optionally serialize results to disk.
     if args.output:
-        save_report(domain, ip, reg_data, dns_data, email_data, http_data, args.output)
+        save_report(domain, ip, reg_data, dns_data, email_data, sub_data, http_data, args.output)
 
     print(f"\n[*] Scan complete: {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}")
     print("[*] Remember: only run this tool against domains you own or have permission to test.\n")
